@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 
 import { SITE_OPEN_GRAPH, SITE_TWITTER } from "@/lib/metadata";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { AUTHOR_NAME, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 import "./globals.css";
@@ -23,8 +23,8 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
-  authors: [{ name: "Lukáš Poddaný" }],
-  creator: "Lukáš Poddaný",
+  authors: [{ name: AUTHOR_NAME }],
+  creator: AUTHOR_NAME,
   keywords: [
     "Cider",
     "Cider offline",

@@ -8,10 +8,13 @@ export const SITE_TITLE = `${SITE_NAME}: ${SITE_TAGLINE}`;
 export const SITE_DESCRIPTION =
   "A local proxy that keeps a copy of your Apple Music library, saves songs and lyrics for offline playback, and plays them in Cider when you're offline.";
 export const SITE_HOST = new URL(SITE_URL).host;
+export const AUTHOR_NAME = "Lukáš Poddaný";
 export const REPO_URL = "https://github.com/semicolonmystery/cider-offline";
 export const SPONSOR_URL = "https://github.com/sponsors/semicolonmystery";
 /** Every system's installers and portable builds are on the latest release. */
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;
+/** The systems the app ships for. */
+export const OPERATING_SYSTEMS = ["Windows", "macOS", "Linux"] as const;
 /** The one-line promise under the name on the landing page. */
 export const SITE_PROMISE = "Keeps Cider playing your Apple Music library when you're offline.";
 
