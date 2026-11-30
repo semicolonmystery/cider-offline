@@ -48,7 +48,7 @@ book, so keep the two in sync.
 
 | Folder | Holds |
 |---|---|
-| `src/app/` | Routes only, thin: layout, page, not-found, sitemap, robots, `og.png/` and the icon files. |
+| `src/app/` | Routes only, thin: layout, page, not-found, sitemap, robots, `llms.txt/`, `og.png/` and the icon files. |
 | `src/components/ui/` | shadcn primitives, CLI-managed. Never edit. |
 | `src/components/` | Shared components. |
 | `src/components/landing/` | The landing page. Server components except `animated-tour.tsx` (the GSAP timeline) and `download-button.tsx`. `app-window.tsx` rebuilds the app UI in HTML/CSS from `../crates/app/ui`; keep it in step with the Slint sources. |
