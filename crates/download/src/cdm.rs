@@ -8,7 +8,7 @@ use cmac::Cmac;
 use cmac::digest::KeyInit as _;
 use hmac::{Hmac, Mac};
 use prost::Message;
-use rand::Rng;
+use rand::RngExt;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::signature::{SignatureEncoding, Signer};
 use rsa::{Oaep, PrivateKey};
@@ -764,8 +764,43 @@ mod hex {
 pub(crate) use hex::encode as hex_encode;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::sync::OnceLock;
+
+    use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey};
+
     use super::*;
+
+    /// A device file built for tests: a fresh 1024-bit RSA key (generated
+    /// once per test run) and a client id whose certificate carries the
+    /// matching public key, laid out like a real device file. Tests never
+    /// need a real device.
+    pub(crate) fn test_device() -> &'static [u8] {
+        static DEVICE: OnceLock<Vec<u8>> = OnceLock::new();
+        DEVICE.get_or_init(|| {
+            let key = PrivateKey::new(&mut rand::rng(), 1024).unwrap();
+            let key_der = key.to_pkcs1_der().unwrap();
+            let public_der = key.to_public_key().to_pkcs1_der().unwrap();
+            let certificate = DrmCertificate {
+                public_key: Some(public_der.as_bytes().to_vec()),
+            };
+            let signed = SignedDrmCertificate {
+                drm_certificate: Some(certificate.encode_to_vec()),
+            };
+            let client_id = ClientIdentification {
+                token: Some(signed.encode_to_vec()),
+            }
+            .encode_to_vec();
+
+            // Magic, version, type, security level, flags.
+            let mut device = b"WVD\x02\x02\x03\x00".to_vec();
+            for part in [key_der.as_bytes(), client_id.as_slice()] {
+                device.extend_from_slice(&u16::try_from(part.len()).unwrap().to_be_bytes());
+                device.extend_from_slice(part);
+            }
+            device
+        })
+    }
 
     #[test]
     fn pssh_box_should_have_correct_structure() {
@@ -915,7 +950,7 @@ mod tests {
 
     #[test]
     fn open_session_should_build_challenge_from_pssh_wrapped_kid() {
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(test_device()).unwrap();
         let kid = *b"xxxxyyyyzzzzwwww";
         let pssh = build_pssh_box(&kid);
         let session = cdm.open_session(&pssh).unwrap();
@@ -932,7 +967,7 @@ mod tests {
     fn challenge_should_carry_the_pssh_payload_verbatim() {
         let pssh = BASE64_STANDARD.decode(SPATIAL_PSSH_B64).unwrap();
         let payload = pssh[32..].to_vec();
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(test_device()).unwrap();
         let mut session = cdm.open_session(&pssh).unwrap();
         let challenge = session.create_license_request().unwrap();
 
@@ -984,10 +1019,10 @@ mod tests {
     )]
     fn verify_and_extract_round_trip_proves_hmac_path() {
         use cbc::cipher::BlockModeEncrypt;
-        use rand::Rng;
+        use rand::RngExt;
         type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
 
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(test_device()).unwrap();
         let kid = *b"\x39\x31\xc8\xcd\x00\x1d\x7f\x8f\x17\x90\x01\xed\xaa\xbb\xcc\xdd";
         let pssh = build_pssh_box(&kid);
         let mut session = cdm.open_session(&pssh).unwrap();
@@ -1128,7 +1163,7 @@ mod tests {
     /// live run.
     #[test]
     fn parse_license_response_classifies_error_response() {
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(test_device()).unwrap();
         let kid = [0u8; 16];
         let pssh = build_pssh_box(&kid);
         let mut session = cdm.open_session(&pssh).unwrap();
@@ -1188,7 +1223,7 @@ mod tests {
         public_key: Option<Vec<u8>>,
     }
 
-    /// Proves that the RSA private key parsed from `default_device.wvd`
+    /// Proves that the RSA private key parsed from a device file
     /// corresponds to the public key inside its own
     /// `ClientIdentification.token.drm_certificate`. If these diverge the
     /// server would encrypt the Widevine session key under a public key we
@@ -1197,9 +1232,16 @@ mod tests {
     /// regression or a mis-assembled device blob.
     #[test]
     fn wvd_private_key_matches_client_id_certificate_public_key() {
+        assert_private_key_matches_certificate(test_device());
+    }
+
+    /// The check behind
+    /// [`wvd_private_key_matches_client_id_certificate_public_key`], also run
+    /// on the real device by the ignored network test in `device.rs`.
+    pub(crate) fn assert_private_key_matches_certificate(device: &[u8]) {
         use rsa::traits::PublicKeyParts;
 
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(device).unwrap();
 
         // Decode the nested protos stored in the WVD's `client_id` blob.
         let client_id = ClientIdentification::decode(cdm.device.client_id.as_slice())
@@ -1233,7 +1275,7 @@ mod tests {
                 .any(|w| w == &n_bytes[..]),
             "WVD private key modulus is NOT embedded in the ClientIdentification \
              certificate's public_key DER — WVD parser offsets are off, or the \
-             bundled device blob mixes a private key and a cert from different \
+             device blob mixes a private key and a cert from different \
              provisionings (private_key_n_len={}, public_key_der_len={})",
             n_bytes.len(),
             public_key_der.len()
@@ -1244,7 +1286,7 @@ mod tests {
     /// loud, specific error rather than a plausible-looking HMAC mismatch.
     #[test]
     fn parse_license_response_requires_prior_challenge() {
-        let cdm = Cdm::from_wvd(crate::DEFAULT_WVD_BYTES).unwrap();
+        let cdm = Cdm::from_wvd(test_device()).unwrap();
         let kid = [0u8; 16];
         let pssh = build_pssh_box(&kid);
         let session = cdm.open_session(&pssh).unwrap();

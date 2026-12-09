@@ -14,7 +14,7 @@ use cider_offline_core::{
     Library, LibrarySync, Mode, ProxyHandle, ProxyStatus, SongsPage, Storage, SyncStatus,
     UnlinkedCleanup, queue_kept_collections,
 };
-use cider_offline_download::DrmDownloader;
+use cider_offline_download::{DeviceFiles, DrmDownloader};
 use cider_offline_trust::CertificateAuthority;
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -384,25 +384,11 @@ impl Actor {
             .paths(self.paths.clone())
             .storage(storage.clone());
 
-        // Register the DRM downloader. Prefer a user-provided `device.wvd`
-        // in the data directory; fall back to the bundled default device
-        // so DRM downloads work out of the box.
-        let wvd_path = self.paths.device_override_file();
-        let drm_result = if wvd_path.exists() {
-            match tokio::fs::read(&wvd_path).await {
-                Ok(wvd_bytes) => {
-                    tracing::info!("using device.wvd from data dir");
-                    DrmDownloader::from_wvd_bytes(storage, &wvd_bytes)
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "failed to read device.wvd; falling back to bundled device");
-                    DrmDownloader::with_default_device(storage)
-                }
-            }
-        } else {
-            tracing::info!("using bundled default WVD device");
-            DrmDownloader::with_default_device(storage)
-        };
+        // Register the DRM downloader. It finds its device on the first
+        // download (user-provided `device.wvd`, cached copy, or a one-time
+        // fetch), so nothing is read or fetched here.
+        let drm_result =
+            DrmDownloader::with_device_files(storage, DeviceFiles::from_paths(&self.paths));
 
         match drm_result {
             Ok(drm) => {

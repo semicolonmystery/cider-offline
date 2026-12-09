@@ -28,8 +28,6 @@ On Linux without a system tray, and for a macOS copy run from a read-only locati
 
 The proxy's status, address, counters, the certificate and the Cider setting are on the [Settings](#settings) page.
 
-**Capture Apple traffic to disk** (Settings > Storage) writes every Apple Music request and response to the capture folder as JSON. It is meant for troubleshooting. The authorization, cookie and Apple Music user token headers are replaced with `<redacted>`, but the bodies are stored as they are, so look through the files before you share them.
-
 ## Offline mode
 
 While you are online, the proxy checks every 15 seconds whether Apple Music answers (a `HEAD` request to `https://amp-api.music.apple.com/`; any HTTP answer counts as online). When the check fails, or a request to Apple fails, the proxy switches to offline mode and answers Cider itself:
@@ -213,6 +211,8 @@ Most of the Settings page is described above. The rest:
 - **Proxy**: whether the proxy is online or offline (serving from this computer), its address with a **Copy** button, the **Port** it listens on (changing it restarts the proxy; point Cider at the new port too), whether an **Apple Music session** has been captured from Cider, and how many requests the proxy has seen and how many it answered itself.
 - **Certificate**: whether the local certificate is trusted, with **Install** (or **Fix**) and **Check again**, and **Uninstall certificate**, which removes it from your system (Cider then stops working through the proxy in Active mode). See [Installation](installation.md#first-run-and-the-local-certificate).
 - **Cider**: **Route Cider through this proxy** (Windows), with the Cider settings file in use and **Choose config file…** below it, or the steps for macOS and Linux. See [Connecting Cider](connecting-cider.md).
-- **Storage**: open the data folder or the capture folder; **Capture Apple traffic to disk**; **Clear cache** deletes cached Apple Music responses and artwork, and keeps your downloaded audio, linked files and your own songs; **Remove all data…** is described in [Uninstalling](uninstalling.md#remove-all-data).
+- **Storage**: open the data folder or the capture folder; **Capture Apple traffic to disk** (see below); **Clear cache** deletes cached Apple Music responses and artwork, and keeps your downloaded audio, linked files and your own songs; **Remove all data…** is described in [Uninstalling](uninstalling.md#remove-all-data).
+
+**Capture Apple traffic to disk** writes every Apple Music request and response to the capture folder as JSON files. It is meant for troubleshooting, so leave it off otherwise. Session tokens and cookies are replaced with `<redacted>`, but the rest of each request and response is stored as it is, so look through the files before you share them.
 
 Settings are saved to `config.toml`. [Configuration](configuration.md) lists every option, including a few that are only in the file.

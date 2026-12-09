@@ -1,0 +1,18 @@
+/*
+  mdBook draws a `> [!WARNING]` alert as a thin coloured bar on the left only.
+  Make warnings a filled amber box, so notes like "this build is untested"
+  can't be missed. The colour follows mdBook's own variable, so it adapts to
+  every theme (light, rust, coal, navy, ayu).
+*/
+.blockquote-tag-warning {
+    border: 1px solid var(--blockquote-warning-color);
+    border-inline-start-width: 6px;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--blockquote-warning-color) 14%, transparent);
+    padding: 10px 16px;
+}
+
+.blockquote-tag-warning > .blockquote-tag-title {
+    font-size: 1.1em;
+    font-weight: 700;
+}

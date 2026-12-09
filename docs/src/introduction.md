@@ -1,10 +1,15 @@
 # Cider Offline
 
-Cider Offline is a desktop app for people who listen to Apple Music in [Cider](https://cider.sh) and want it to keep working without an internet connection. It runs a small proxy on your computer. Cider sends its Apple Music traffic through that proxy, the proxy keeps a local copy of your library, and when Apple Music can't be reached it answers Cider from that copy instead.
+Cider Offline is a desktop app for people who listen to Apple Music in [Cider](https://cider.sh) and want it to keep working without an internet connection. It runs a small proxy on your computer. A proxy is a go-between: Cider sends its Apple Music traffic to the proxy, and the proxy passes it on to Apple. On the way, the proxy keeps a local copy of your library, and when Apple Music can't be reached it answers Cider from that copy instead. Cider doesn't notice the difference.
 
 ![The Overview page of Cider Offline](images/overview.png)
 
 It runs on Windows (x64, x86 and ARM64), macOS (one universal build for Intel and Apple silicon) and Linux (x86_64 and ARM64).
+
+> [!WARNING]
+> **The macOS and Linux builds have not been tested at all. They may not work.**
+>
+> So far only the Windows build has been tried. If you use macOS or Linux, your feedback helps a lot. Please [open an issue](https://github.com/semicolonmystery/cider-offline/issues) saying whether the app works at all and describing anything that goes wrong, so it can be looked at right away. Fixes and pull requests are very welcome too.
 
 ## What it does
 

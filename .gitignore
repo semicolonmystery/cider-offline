@@ -18,14 +18,13 @@ web/*.tsbuildinfo
 captures/
 data/
 
-# Keys and certificates (the bundled default device file is the only exception)
+# Keys, certificates and device files
 *.pem
 *.key
 *.p12
 *.pfx
 *.crt
 *.wvd
-!crates/*/src/default_device.wvd
 
 # Environment and secrets
 .env

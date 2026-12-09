@@ -8,12 +8,13 @@
 //! # Wiring it up
 //!
 //! ```no_run
-//! use cider_offline_core::{Config, ProxyHandle, Storage};
-//! use cider_offline_download::DrmDownloader;
+//! use cider_offline_core::{AppPaths, Config, ProxyHandle, Storage};
+//! use cider_offline_download::{DeviceFiles, DrmDownloader};
 //!
 //! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
-//! let storage = Storage::open_async("store.sqlite".into()).await?;
-//! let drm = DrmDownloader::with_default_device(storage)?;
+//! let paths = AppPaths::discover()?;
+//! let storage = Storage::open_async(paths.database_file()).await?;
+//! let drm = DrmDownloader::with_device_files(storage, DeviceFiles::from_paths(&paths))?;
 //!
 //! let handle = ProxyHandle::builder(Config::default())
 //!     .downloader(drm)
@@ -25,13 +26,15 @@
 mod apple;
 mod cdm;
 mod cenc;
+mod device;
 mod duration;
 mod error;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::prelude::*;
@@ -42,13 +45,14 @@ use cider_offline_core::download::{
 };
 use cider_offline_core::storage::{AudioVariant, Storage, TokenKind};
 use reqwest::header::HeaderMap;
-use tokio::sync::Semaphore;
+use tokio::sync::{OnceCell, Semaphore};
 use tokio::task::JoinSet;
 
 use crate::apple::{Apple, Manifest, SegmentRange};
 use crate::cenc::ContentKeys;
 
 pub use cdm::build_pssh_box;
+pub use device::{DEVICE_SOURCE_URL, DeviceFiles};
 pub use error::DrmError;
 
 /// Registry id for this downloader.
@@ -63,17 +67,21 @@ const SEGMENT_CONCURRENCY: usize = 6;
 /// fraction of a second apart match what Cider itself sends.
 const LICENSE_SPACING: Duration = Duration::from_millis(400);
 
-/// Bundled fallback WVD device blob. Used when no user-provided
-/// `device.wvd` is found in the app data directory. Enables DRM
-/// downloads out of the box.
-pub const DEFAULT_WVD_BYTES: &[u8] = include_bytes!("default_device.wvd");
+/// After a failed device lookup, how long downloads fail fast before the
+/// next fetch attempt (the queue's own backoff spaces retries further).
+const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(30);
 
 /// Downloads audio by acquiring a Widevine license from Apple Music,
 /// downloading the encrypted stream, and decrypting it locally.
 pub struct DrmDownloader {
     storage: Storage,
     client: reqwest::Client,
-    cdm: cdm::Cdm,
+    /// Set at construction, or on the first download from `device_files`.
+    cdm: OnceCell<cdm::Cdm>,
+    /// Where to look for the device when `cdm` is not set yet.
+    device_files: Option<DeviceFiles>,
+    /// When the last device lookup failed.
+    device_failed_at: Mutex<Option<Instant>>,
 }
 
 /// Apple Music auth tokens required for every DRM request.
@@ -117,11 +125,7 @@ impl DrmDownloader {
     /// Returns an error if the WVD data is invalid, or the HTTP client
     /// cannot be built (TLS/transport configuration failure).
     pub fn new(storage: Storage, wvd_base64: &str) -> Result<Self, DrmError> {
-        Ok(Self {
-            storage,
-            client: default_client()?,
-            cdm: cdm::Cdm::from_wvd_base64(wvd_base64)?,
-        })
+        Self::with_client(storage, wvd_base64, default_client()?)
     }
 
     /// Creates a new DRM downloader from raw WVD bytes.
@@ -131,23 +135,28 @@ impl DrmDownloader {
     /// Returns an error if the WVD data is invalid, or the HTTP client
     /// cannot be built (TLS/transport configuration failure).
     pub fn from_wvd_bytes(storage: Storage, wvd_bytes: &[u8]) -> Result<Self, DrmError> {
-        Ok(Self {
+        Ok(Self::assemble(
             storage,
-            client: default_client()?,
-            cdm: cdm::Cdm::from_wvd(wvd_bytes)?,
-        })
+            default_client()?,
+            Some(cdm::Cdm::from_wvd(wvd_bytes)?),
+            None,
+        ))
     }
 
-    /// Creates a new DRM downloader using the bundled fallback WVD device.
-    ///
-    /// Use this when the user has not supplied their own `device.wvd`.
+    /// Creates a DRM downloader that finds its device on the first download:
+    /// the user's file, else the cached copy, else a fresh fetch from
+    /// [`DEVICE_SOURCE_URL`] (then cached). Nothing is read or fetched here.
     ///
     /// # Errors
     ///
-    /// Returns an error if the bundled WVD data fails to parse, or the HTTP
-    /// client cannot be built.
-    pub fn with_default_device(storage: Storage) -> Result<Self, DrmError> {
-        Self::from_wvd_bytes(storage, DEFAULT_WVD_BYTES)
+    /// Returns an error if the HTTP client cannot be built.
+    pub fn with_device_files(storage: Storage, files: DeviceFiles) -> Result<Self, DrmError> {
+        Ok(Self::assemble(
+            storage,
+            default_client()?,
+            None,
+            Some(files),
+        ))
     }
 
     /// Creates a new DRM downloader with a custom `reqwest::Client`.
@@ -160,11 +169,56 @@ impl DrmDownloader {
         wvd_base64: &str,
         client: reqwest::Client,
     ) -> Result<Self, DrmError> {
-        Ok(Self {
+        Ok(Self::assemble(
             storage,
             client,
-            cdm: cdm::Cdm::from_wvd_base64(wvd_base64)?,
-        })
+            Some(cdm::Cdm::from_wvd_base64(wvd_base64)?),
+            None,
+        ))
+    }
+
+    fn assemble(
+        storage: Storage,
+        client: reqwest::Client,
+        cdm: Option<cdm::Cdm>,
+        device_files: Option<DeviceFiles>,
+    ) -> Self {
+        Self {
+            storage,
+            client,
+            cdm: OnceCell::new_with(cdm),
+            device_files,
+            device_failed_at: Mutex::new(None),
+        }
+    }
+
+    /// The device, looked up on first use (see [`Self::with_device_files`]).
+    /// A failed lookup is retried, at most once per [`DEVICE_RETRY_AFTER`].
+    async fn cdm(&self) -> Result<&cdm::Cdm, DrmError> {
+        self.cdm
+            .get_or_try_init(|| async {
+                let Some(files) = &self.device_files else {
+                    return Err(DrmError::DeviceNotReady);
+                };
+                if self
+                    .device_failed_at
+                    .lock()
+                    .ok()
+                    .and_then(|at| *at)
+                    .is_some_and(|at| at.elapsed() < DEVICE_RETRY_AFTER)
+                {
+                    return Err(DrmError::DeviceNotReady);
+                }
+                let fetch = device::HttpFetch {
+                    client: &self.client,
+                };
+                let result = device::load(files, &fetch).await;
+                if let Ok(mut at) = self.device_failed_at.lock() {
+                    *at = result.is_err().then(Instant::now);
+                }
+                result
+            })
+            .await
     }
 
     async fn tokens(&self) -> Result<Tokens, DrmError> {
@@ -236,6 +290,13 @@ async fn fetch_inner(
     dl: &DrmDownloader,
     request: &DownloadRequest,
 ) -> Result<Downloaded, DrmError> {
+    // Set up the device before any request to Apple; the first download may
+    // fetch it.
+    tokio::select! {
+        biased;
+        () = request.cancel.cancelled() => return Err(DrmError::Cancelled),
+        cdm = dl.cdm() => { cdm?; }
+    }
     let Tokens {
         developer: auth_token,
         media_user: media_user_token,
@@ -373,7 +434,8 @@ async fn fetch_normal(
     //    session so `parse_license_response` can use them as the Widevine
     //    key-derivation context.
     let mut session = dl
-        .cdm
+        .cdm()
+        .await?
         .open_session_with_cert(&hls.pssh_init_data, service_cert)?;
     let challenge = session.create_license_request()?;
     let challenge_b64 = BASE64_STANDARD.encode(&challenge);
@@ -465,7 +527,7 @@ async fn fetch_spatial(
                 () = tokio::time::sleep(LICENSE_SPACING) => {}
             }
         }
-        let mut session = dl.cdm.open_session(&group.pssh)?;
+        let mut session = dl.cdm().await?.open_session(&group.pssh)?;
         let challenge = BASE64_STANDARD.encode(session.create_license_request()?);
         let license = apple
             .acquire_license(apple::LICENSE_URL, &challenge, &group.key_uri, playback)
@@ -1222,7 +1284,9 @@ mod tests {
     #[test]
     fn drm_downloader_should_declare_spatial_support() {
         let storage = Storage::open_in_memory().unwrap();
-        let drm = DrmDownloader::with_default_device(storage).unwrap();
+        let paths = cider_offline_core::AppPaths::under(std::path::Path::new("unused"));
+        let drm =
+            DrmDownloader::with_device_files(storage, DeviceFiles::from_paths(&paths)).unwrap();
         assert!(drm.capabilities().spatial);
     }
 }

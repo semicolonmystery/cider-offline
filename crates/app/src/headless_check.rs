@@ -36,7 +36,7 @@ use cider_offline_core::{
     DownloadSourceKind, DownloadStatus, Library, LibraryFilter, LibraryQuery, LyricsProviderId,
     LyricsSettings, Storage,
 };
-use cider_offline_download::DrmDownloader;
+use cider_offline_download::{DeviceFiles, DrmDownloader};
 
 /// Flag of the download check.
 pub const DOWNLOAD_FLAG: &str = "--download-check";
@@ -212,14 +212,8 @@ async fn download_check(
     if ids.is_empty() {
         bail!("give at least one catalog id after {DOWNLOAD_FLAG}");
     }
-    let wvd = paths.device_override_file();
-    let drm = if wvd.exists() {
-        let bytes = tokio::fs::read(&wvd).await?;
-        DrmDownloader::from_wvd_bytes(storage.clone(), &bytes)
-    } else {
-        DrmDownloader::with_default_device(storage.clone())
-    }
-    .map_err(|e| anyhow::anyhow!("DRM downloader unavailable: {e}"))?;
+    let drm = DrmDownloader::with_device_files(storage.clone(), DeviceFiles::from_paths(paths))
+        .map_err(|e| anyhow::anyhow!("DRM downloader unavailable: {e}"))?;
     let mut registry = DownloaderRegistry::new();
     registry.register(drm);
     let queue = DownloadQueue::spawn(

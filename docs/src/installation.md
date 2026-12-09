@@ -4,6 +4,11 @@ Every release on the [Releases page](https://github.com/semicolonmystery/cider-o
 
 Use the installer unless you have a reason not to. The portable build is for running the app from a folder of your choice (a USB stick, a synced folder) with all of its data next to it. The two behave the same once they are running. See [Files and folders](files.md) for where each keeps its data.
 
+> [!WARNING]
+> **The macOS and Linux builds have not been tested at all. They may not work.**
+>
+> So far only the Windows build has been tried. If you use macOS or Linux, your feedback helps a lot. Please [open an issue](https://github.com/semicolonmystery/cider-offline/issues) saying whether the app works at all and describing anything that goes wrong, so it can be looked at right away. Fixes and pull requests are very welcome too.
+
 ## Windows
 
 | File | What it is |
@@ -22,6 +27,9 @@ For the portable build, unzip the archive anywhere you can write to. You get `ci
 The builds are not code-signed, so the first time you run the installer or the portable exe, Windows may show "Windows protected your PC". Click **More info**, check that the app name is right, then click **Run anyway**.
 
 ## macOS
+
+> [!WARNING]
+> **The macOS build has never been tested and may not work.** Please [report](https://github.com/semicolonmystery/cider-offline/issues) whether the app works for you and anything that goes wrong, so it can be looked at right away. Fixes and pull requests are welcome.
 
 | File | What it is |
 | --- | --- |
@@ -54,6 +62,9 @@ xattr -dr com.apple.quarantine "/path/to/unzipped folder"
 ```
 
 ## Linux
+
+> [!WARNING]
+> **The Linux build has never been tested and may not work.** Please [report](https://github.com/semicolonmystery/cider-offline/issues) whether the app works for you and anything that goes wrong, so it can be looked at right away. Fixes and pull requests are welcome.
 
 Builds exist for x86_64 and ARM64 (`aarch64`).
 
@@ -92,9 +103,13 @@ When the app starts for the first time, there are two steps: trust the local cer
 
 ### Why it's needed
 
-Cider talks to Apple Music over HTTPS. To keep a copy of your library and answer Cider while you are offline, the proxy has to read those connections, and Cider only accepts that if the proxy can present a certificate it trusts. So on the first start the app creates its own certificate authority, called **Cider Offline CA**, on your computer. It is valid for about ten years. The certificate and its private key stay in the `ca` folder of the app's data folder; on macOS and Linux the key file is readable only by you.
+Cider talks to Apple Music over HTTPS, the encrypted connection websites use. To keep a copy of your library and answer Cider while you are offline, the proxy has to read those connections.
 
-Click **Install** on the **Certificate** row in Settings > Certificate. Your system then asks you to confirm:
+HTTPS uses certificates to prove who is on the other end. A certificate is only accepted when it is signed by a *certificate authority* that your system trusts. Your system keeps the list of trusted authorities in its *trust store* (on Windows the certificate store, on macOS the keychain, on Linux the NSS certificate database that Cider reads). Cider accepts the proxy's connections only if the proxy's certificates are signed by an authority in that list.
+
+So on the first start the app creates its own certificate authority, called **Cider Offline CA**, on your computer, and asks you to add it to the trust store. The authority is valid for about ten years. The certificate and its private key stay in the `ca` folder of the app's data folder; on macOS and Linux the key file is readable only by you.
+
+To do that, click **Install** on the **Certificate** row in **Settings > Certificate**. Your system then asks you to confirm:
 
 - Windows adds the certificate to your user's Root store and shows its own security warning. No administrator rights are needed.
 - macOS adds it to your login keychain and asks for your password to change the trust settings.
@@ -108,4 +123,4 @@ The proxy listens on `127.0.0.1` (your own computer only) on port 8000 by defaul
 
 In Active mode it opens and reads Cider's HTTPS traffic to Apple Music: hosts under `music.apple.com`, `itunes.apple.com` and `mzstatic.com` (artwork), and while offline also `blobstore.apple.com` (custom playlist covers). This is where it caches responses, captures the Apple Music session tokens it needs for syncing and downloading, and serves your local files. Connections to any other host pass through as tunnels that the proxy does not open. In Passthrough mode it opens nothing at all.
 
-A trusted root certificate comes with a risk: whoever has its private key could make your computer accept a fake certificate for any website. The key is created on your computer and never leaves it. If you stop using the app, remove the certificate with **Settings > Certificate > Uninstall certificate**, or use **Remove all data**, which also removes it (see [Uninstalling](uninstalling.md)).
+A trusted root certificate comes with a risk: whoever has its private key could make your computer accept a fake certificate for any website. The key is created on your computer and never leaves it. If you stop using the app, remove the certificate: click **Uninstall** on the **Uninstall certificate** row in **Settings > Certificate**, or use **Remove all data**, which also removes it (see [Uninstalling](uninstalling.md)).

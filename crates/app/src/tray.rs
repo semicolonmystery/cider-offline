@@ -10,6 +10,7 @@
 //! `set_event_handler` hooks and are forwarded as [`TrayAction`]s.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use cider_offline_core::Mode;
@@ -86,7 +87,7 @@ impl TrayState {
 /// Installs the process-wide tray/menu event handlers. Call once.
 pub fn set_event_handler(on_action: impl Fn(TrayAction) + Send + Sync + Clone + 'static) {
     let on_menu = on_action.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let action = match event.id().as_ref() {
             ID_PASSTHROUGH => TrayAction::TogglePassthrough,
             ID_CAPTURE => TrayAction::ToggleCapture,
@@ -95,7 +96,7 @@ pub fn set_event_handler(on_action: impl Fn(TrayAction) + Send + Sync + Clone + 
             _ => return,
         };
         on_menu(action);
-    }));
+    })));
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         if LEFT_CLICK_OPENS_WINDOW && let Some(action) = icon_action(&event) {
             on_action(action);

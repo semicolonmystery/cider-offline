@@ -92,7 +92,7 @@ impl ProxyHttpHandler {
             return request.into();
         };
 
-        // Passthrough, CONNECT (decided in `should_intercept`) and non-Apple
+        // Passthrough, CONNECT (decided in `should_intercept_connect`) and non-Apple
         // hosts are forwarded without any processing.
         if request.method() == Method::CONNECT
             || !request
@@ -224,7 +224,7 @@ impl HttpHandler for ProxyHttpHandler {
     }
 
     // Decided synchronously from the current status; no need for an async body.
-    fn should_intercept(
+    fn should_intercept_connect(
         &mut self,
         _ctx: &HttpContext,
         request: &Request<Body>,

@@ -6,6 +6,7 @@ language = "en"
 src = "src"
 
 [output.html]
+additional-css = ["theme/admonitions.css"]
 site-url = "/docs/"
 git-repository-url = "https://github.com/semicolonmystery/cider-offline"
 edit-url-template = "https://github.com/semicolonmystery/cider-offline/edit/main/docs/{path}"

@@ -133,6 +133,17 @@ pub enum DrmError {
     /// A background task failed to join.
     #[error("background task failed: {0}")]
     Join(String),
+    /// Downloads have no device yet: none is on disk and fetching one failed
+    /// (the cause is logged where it happened). Retried later.
+    #[error("downloads aren't set up yet; they need an internet connection the first time")]
+    DeviceNotReady,
+    /// The user put a device file in the data folder that can't be used.
+    /// Retried, so fixing or removing the file is picked up.
+    #[error("the device file in the data folder can't be used; remove or replace it")]
+    UserDeviceInvalid,
+    /// The fetched device source had an unexpected format or status.
+    #[error("unexpected download setup source: {0}")]
+    DeviceSource(String),
 }
 
 impl From<cider_offline_core::StorageError> for DrmError {
@@ -161,7 +172,9 @@ impl From<DrmError> for DownloadError {
             DrmError::EmptyLicense { status, .. } => {
                 DownloadError::transient_http(status, None, message)
             }
-            DrmError::Http(_) | DrmError::RangeMismatch(_) => DownloadError::transient(message),
+            DrmError::Http(_) | DrmError::RangeMismatch(_) | DrmError::DeviceNotReady => {
+                DownloadError::transient(message)
+            }
             DrmError::NoAudioAsset(_) | DrmError::EmptySongList(_) => {
                 DownloadError::unavailable(message)
             }
@@ -318,6 +331,24 @@ mod tests {
         assert!(matches!(
             DownloadError::from(err),
             DownloadError::Transient { .. }
+        ));
+    }
+
+    #[test]
+    fn device_not_ready_maps_to_transient() {
+        assert!(matches!(
+            DownloadError::from(DrmError::DeviceNotReady),
+            DownloadError::Transient { .. }
+        ));
+    }
+
+    #[test]
+    fn user_device_invalid_maps_to_a_retried_failure() {
+        // Not `Unavailable`: "Retry failed" must pick the rows up again once
+        // the file is fixed.
+        assert!(matches!(
+            DownloadError::from(DrmError::UserDeviceInvalid),
+            DownloadError::Other(_)
         ));
     }
 

@@ -477,7 +477,8 @@ pub const PORTABLE_PLACEHOLDER: &str = ".keep";
 ///
 /// Installed layout (`ProjectDirs`): the config directory holds `config.toml`;
 /// the data directory holds `store.sqlite`, `media/`, `lyrics/`, `ca/`,
-/// `captures/`, `instance.lock` and the optional `device.wvd`; the cache
+/// `captures/`, `instance.lock`, the optional `device.wvd` and the
+/// downloader's `device-cache.bin`; the cache
 /// directory holds `artwork/` and `logs/`.
 ///
 /// Portable layout (a `data` folder next to the program): everything lives in
@@ -670,6 +671,12 @@ impl AppPaths {
         self.data_dir.join("device.wvd")
     }
 
+    /// Device the downloader fetched the first time it ran, kept so later
+    /// runs work offline. Used when there is no [`Self::device_override_file`].
+    pub fn device_cache_file(&self) -> PathBuf {
+        self.data_dir.join("device-cache.bin")
+    }
+
     /// Portable root folder, when running portable.
     pub fn portable_root(&self) -> Option<&Path> {
         self.portable_root.as_deref()
@@ -703,6 +710,7 @@ impl AppPaths {
             self.captures_dir(),
             self.instance_lock_file(),
             self.device_override_file(),
+            self.device_cache_file(),
         ]);
         if let Some(root) = &self.portable_root {
             entries.push(root.join(PORTABLE_PLACEHOLDER));
